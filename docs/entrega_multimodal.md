@@ -291,3 +291,11 @@ Sesión en Langfuse: https://cloud.langfuse.com/project/cmwpfo8yx02ozad0e7jl98p8
 
 Sesión en Langfuse: https://cloud.langfuse.com/project/cmwpfo8yx02ozad0e7jl98p8j/sessions/demo-investigar-20261208-115816
 
+## Conversaciones
+
+Se grabó un vídeo de las 4 conversaciones. Están en [Conversaciones/](Conversaciones/):
+
+- [Conversacion 1.mp4](<Conversaciones/Conversacion 1.mp4>)
+- [Conversacion 2.mp4](<Conversaciones/Conversacion 2.mp4>)
+- [Conversacion 3.mp4](<Conversaciones/Conversacion 3.mp4>)
+- [Conversacion 4.mp4](<Conversaciones/Conversacion 4.mp4>)
