@@ -1,0 +1,25 @@
+# PostgreSQL + pgvector para la base de conocimiento del CRAG (proyecto11).
+# Puerto 5435 en el host (5433 y 5434 los usan los contenedores de los proyectos 9 y 10).
+# rag/schema.sql se ejecuta SOLO cuando el volumen está vacío; para reaplicarlo:
+#   docker compose exec -T db psql -U postgres -d rag < rag/schema.sql
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: rag_pgvector_p11
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_admin}
+      POSTGRES_DB: rag
+    ports:
+      - "5435:5432"
+    volumes:
+      - pgdata_p11:/var/lib/postgresql/data
+      - ./rag/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d rag"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata_p11:
