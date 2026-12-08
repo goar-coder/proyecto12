@@ -45,3 +45,56 @@ def test_chat_pendiente_y_confirmar(datos_temporales, monkeypatch):
     assert r["respuesta"] == "Listo."
     # La herramienta aprobada se ejecuta en la reanudación
     assert r["herramientas"] == [{"nombre": "reservar_entradas", "argumentos": {"id_evento": "EV004", "cantidad": 3}}]
+
+
+# --- Proyecto12: agente multimodal (v6) --------------------------------------------------
+
+import base64  # noqa: E402
+
+from grafos import v6_multimodal  # noqa: E402
+from tests.falsos_v6 import Buscador, Sintetizador, Transcriptor, modelo, ruta  # noqa: E402
+
+
+def test_pagina_multimodal_y_muestras():
+    cliente = TestClient(main.app)
+    r = cliente.get("/multimodal-chat")
+    assert r.status_code == 200 and "/multimodal" in r.text and "MediaRecorder" in r.text
+    assert cliente.get("/muestras/..%2Fmain.py").status_code == 404
+    assert cliente.get("/muestras/no_existe.png").status_code == 404
+
+
+def test_pagina_multimodal_libre_con_guion():
+    r = TestClient(main.app).get("/multimodal-libre")
+    assert r.status_code == 200 and "/multimodal" in r.text
+    assert "GUION" in r.text and "Subir audio" in r.text and "SUGERENCIAS" not in r.text
+    for archivo in ("entrada_EH-1003.jpg", "nota_voz.wav", "cartel_brisa_del_sur.png"):
+        assert archivo in r.text
+
+
+def test_multimodal_valida_la_entrada(monkeypatch):
+    monkeypatch.setattr("api.routes.openai_api_key", lambda: "sk-test")
+    cliente = TestClient(main.app)
+    assert cliente.post("/multimodal", json={"thread_id": "x"}).status_code == 422
+    assert cliente.post("/multimodal", json={"thread_id": "x", "imagen_b64": "QQ=="}).status_code == 422
+    assert cliente.post("/multimodal", json={"thread_id": "x", "audio_b64": "QQ==", "audio_formato": "exe"}).status_code == 422
+
+
+def test_multimodal_voz_devuelve_audio(datos_temporales, monkeypatch):
+    monkeypatch.setattr("api.routes.openai_api_key", lambda: "sk-test")
+    grafo = v6_multimodal.construir_grafo(
+        modelo(["Hay 4 conciertos."], DecisionRuta=[ruta("chat", "Saludo.")]),
+        transcriptor=Transcriptor("hola"), sintetizador=Sintetizador(), buscador_web=Buscador(),
+        extractor_imagen=lambda *a: None, recuperador=lambda *a: [])
+    monkeypatch.setattr(v6_multimodal, "obtener_grafo", lambda: grafo)
+    r = TestClient(main.app).post("/multimodal", json={
+        "thread_id": "api-voz", "audio_b64": base64.b64encode(b"x").decode(), "audio_formato": "WEBM"})
+    assert r.status_code == 200, r.text
+    datos = r.json()
+    assert (datos["modalidad"], datos["ruta"], datos["motivo_ruta"], datos["transcripcion"]) == \
+        ("audio", "chat", "Saludo.", "hola")
+    assert datos["audio_formato"] == "wav" and base64.b64decode(datos["audio_b64"])[:4] == b"RIFF"
+
+
+def test_coste_sin_langfuse_es_503():
+    r = TestClient(main.app).get("/multimodal/coste/x")
+    assert r.status_code == 503 and "LANGFUSE" in r.json()["detail"]

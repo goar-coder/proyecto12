@@ -1,6 +1,9 @@
 """Piezas compartidas por las versiones del grafo."""
 
+import json
 from pathlib import Path
+
+from langchain_core.messages import AIMessage, ToolMessage
 
 from llm.prompts import REGLAS_POLITICAS, cargar_politicas
 
@@ -42,20 +45,58 @@ def prompt_sistema(con_herramientas: bool = False) -> str:
     return "\n\n".join(partes)
 
 
-def guardar_diagrama_png(grafo, nombre: str) -> Path:
+def ejecutar_tool_calls(ai: AIMessage, herramientas_por_nombre: dict) -> list[ToolMessage]:
+    """Ejecuta cada tool_call de `ai` y devuelve un ToolMessage por llamada (nodo de
+    herramientas escrito a mano de v4 y v6). Una herramienta desconocida o con argumentos
+    inválidos no rompe el turno: devuelve un ToolMessage con status="error"."""
+    resultados = []
+    for llamada in ai.tool_calls:
+        herramienta = herramientas_por_nombre.get(llamada["name"])
+        if herramienta is None:
+            contenido, estado_msg = json.dumps(
+                {"error": f"La herramienta {llamada['name']!r} no existe."}, ensure_ascii=False
+            ), "error"
+        else:
+            try:
+                contenido, estado_msg = herramienta.invoke(llamada["args"]), "success"
+            except Exception as e:  # argumentos inválidos, error de E/S...
+                contenido, estado_msg = json.dumps({"error": str(e)}, ensure_ascii=False), "error"
+        # Cada ToolMessage debe llevar el id de su tool_call: así el modelo sabe a qué responde.
+        resultados.append(ToolMessage(
+            content=contenido, tool_call_id=llamada["id"], name=llamada["name"], status=estado_msg,
+        ))
+    return resultados
+
+
+def cerrar_tool_calls_pendientes(ai: AIMessage, mensaje_final: str) -> list:
+    """Responde con error a las tool_calls que no se van a ejecutar (OpenAI rechaza un
+    AIMessage con tool_calls sin sus ToolMessage) y añade un mensaje final amable."""
+    pendientes = [
+        ToolMessage(
+            content=json.dumps({"error": "No ejecutada: límite de pasos alcanzado."}, ensure_ascii=False),
+            tool_call_id=llamada["id"], name=llamada["name"], status="error",
+        )
+        for llamada in ai.tool_calls
+    ]
+    return [*pendientes, AIMessage(mensaje_final)]
+
+
+def guardar_diagrama_png(grafo, nombre: str, xray: bool = False) -> Path:
     """Guarda el diagrama como imagen en grafos/diagramas/<nombre>.png.
 
     Usa draw_mermaid_png(), que por defecto renderiza el texto Mermaid con el
     servicio en línea mermaid.ink: necesita conexión a internet."""
     CARPETA_DIAGRAMAS.mkdir(exist_ok=True)
     ruta = CARPETA_DIAGRAMAS / f"{nombre}.png"
-    ruta.write_bytes(grafo.get_graph().draw_mermaid_png())
+    ruta.write_bytes(grafo.get_graph(xray=xray).draw_mermaid_png())
     return ruta
 
 
-def guardar_diagrama(grafo, nombre: str) -> Path:
-    """Guarda el diagrama Mermaid del grafo compilado en grafos/diagramas/<nombre>.mmd."""
+def guardar_diagrama(grafo, nombre: str, xray: bool = False) -> Path:
+    """Guarda el diagrama Mermaid del grafo compilado en grafos/diagramas/<nombre>.mmd.
+
+    Con xray=True se dibujan también los nodos de los subgrafos (v6: `investigar`)."""
     CARPETA_DIAGRAMAS.mkdir(exist_ok=True)
     ruta = CARPETA_DIAGRAMAS / f"{nombre}.mmd"
-    ruta.write_text(grafo.get_graph().draw_mermaid(), encoding="utf-8")
+    ruta.write_text(grafo.get_graph(xray=xray).draw_mermaid(), encoding="utf-8")
     return ruta

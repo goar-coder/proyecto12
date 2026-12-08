@@ -11,7 +11,8 @@ La aplicación está separada en capas, y cada capa solo llama a la de debajo:
   api/        FastAPI: valida la entrada (Pydantic), traduce errores a HTTP
                      │
                      ▼
-  llm/        cadena LCEL (paso 1) y agente create_agent (pasos 2 y 3)
+  llm/        cadena LCEL (paso 1), agente create_agent (pasos 2 y 3), visión y audio
+              (grafos/ usa llm/ y tools/: versiones LangGraph, CRAG y agente multimodal v6)
      │   └── memory/   checkpointer + middleware de recorte
      ▼
   tools/      herramientas @tool: finas, solo adaptan a texto/JSON
@@ -31,6 +32,7 @@ La aplicación está separada en capas, y cada capa solo llama a la de debajo:
 
 | Ruta | Responsabilidad |
 |---|---|
+| [Dockerfile](../Dockerfile) · [docker-compose.yml](../docker-compose.yml) | Imagen de la app y servicios `db` (pgvector), `ingesta` (carga si está vacía) y `app` (API en el 9000). Ver [docker.md](docker.md) |
 | [main.py](../main.py) | Crea la app FastAPI (`PUERTO = 9000`). `python main.py` la arranca con recarga automática |
 | [api/routes.py](../api/routes.py) | Endpoints `/`, `/health`, `/politicas`, `/chat` y `/chat/confirmar` |
 | [api/schemas.py](../api/schemas.py) | Modelos Pydantic de entrada y salida |
@@ -45,6 +47,12 @@ La aplicación está separada en capas, y cada capa solo llama a la de debajo:
 | [tools/eventhub_tools.py](../tools/eventhub_tools.py) | `buscar_eventos`, `consultar_pedido` y `reservar_entradas` |
 | [services/](../services/) | `eventos.py`, `pedidos.py`, `reservas.py` y `datos.py` (lectura y escritura atómica de JSON) |
 | [static/index.html](../static/index.html) | Página de prueba del chatbot (HTML y JS sin dependencias) |
+| [grafos/v6_multimodal.py](../grafos/v6_multimodal.py) | Agente multimodal (proyecto12): `preparar_entrada`, `enrutar`, `responder`, `agente` ⇄ `herramientas`, subgrafo `investigar` y `sintetizar_voz`. Ver [multimodal.md](multimodal.md) |
+| [grafos/investigar.py](../grafos/investigar.py) | Subgrafo de deep research: plan de 3–5 subpreguntas, búsquedas en paralelo con `Send`, informe con fuentes validadas y límites |
+| [llm/vision.py](../llm/vision.py) · [llm/audio.py](../llm/audio.py) | Extracción validada de datos de imágenes (`DatosImagen`) · STT y TTS de OpenAI |
+| [tools/conocimiento_tools.py](../tools/conocimiento_tools.py) | `buscar_informacion`: recintos, festivales y FAQ desde pgvector |
+| [observabilidad.py](../observabilidad.py) | Trazas de Langfuse (turno = traza, conversación = sesión), coste manual de STT/TTS/web y `coste_sesion()` |
+| [static/multimodal.html](../static/multimodal.html) | Página del agente multimodal: imagen, grabación de voz, audio de respuesta, ruta y coste |
 | [scripts/demo_conversacion.py](../scripts/demo_conversacion.py) | Demo de entrega |
 | [tests/](../tests/) | pytest, sin llamadas a OpenAI |
 
@@ -75,6 +83,8 @@ POST /chat {thread_id, mensaje}
 `POST /chat/confirmar` reanuda el mismo grafo con `Command(resume=...)`. Si se aprueba, la herramienta se ejecuta. Si se rechaza, el modelo recibe un `ToolMessage` que lo indica y responde en consecuencia.
 
 ## Configuración
+
+Con Docker (`docker compose up -d --build`), la app corre en el contenedor `eventhub_app_p12` y lee `.env` con `env_file`. El compose fija `DATABASE_URL` hacia el servicio `db` y `EVENTHUB_AUDIO_DIR=/app/salidas/audio`. Ver [docker.md](docker.md).
 
 Variables de entorno, leídas de `.env` si existe:
 

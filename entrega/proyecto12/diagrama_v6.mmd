@@ -1,0 +1,43 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	preparar_entrada(preparar_entrada)
+	enrutar(enrutar)
+	responder(responder)
+	agente(agente)
+	herramientas(herramientas)
+	limite(limite)
+	sintetizar_voz(sintetizar_voz)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> preparar_entrada;
+	agente -. &nbsp;fin&nbsp; .-> __end__;
+	agente -. &nbsp;usar_herramientas&nbsp; .-> herramientas;
+	agente -. &nbsp;limite_alcanzado&nbsp; .-> limite;
+	agente -. &nbsp;voz&nbsp; .-> sintetizar_voz;
+	enrutar -. &nbsp;herramientas&nbsp; .-> agente;
+	enrutar -.-> investigar\3aplanificar;
+	enrutar -. &nbsp;chat&nbsp; .-> responder;
+	herramientas --> agente;
+	investigar\3aredactar -. &nbsp;fin&nbsp; .-> __end__;
+	investigar\3aredactar -. &nbsp;voz&nbsp; .-> sintetizar_voz;
+	limite -. &nbsp;fin&nbsp; .-> __end__;
+	limite -. &nbsp;voz&nbsp; .-> sintetizar_voz;
+	preparar_entrada --> enrutar;
+	responder -. &nbsp;fin&nbsp; .-> __end__;
+	responder -. &nbsp;voz&nbsp; .-> sintetizar_voz;
+	sintetizar_voz --> __end__;
+	subgraph investigar
+	investigar\3aplanificar(planificar)
+	investigar\3abuscar(buscar)
+	investigar\3aredactar(redactar)
+	investigar\3abuscar --> investigar\3aredactar;
+	investigar\3aplanificar -.-> investigar\3abuscar;
+	investigar\3aplanificar -.-> investigar\3aredactar;
+	end
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

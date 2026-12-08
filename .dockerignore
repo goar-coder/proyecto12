@@ -1,0 +1,14 @@
+# No se copian a la imagen: entorno local, secretos, cachés y salidas.
+.venv/
+.env
+.git/
+.gitignore
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+salidas/
+tutorial/
+referencias/
+proyecto12.txt
+entrega/

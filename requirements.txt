@@ -4,11 +4,13 @@ langchain-core==1.7.6
 langchain-openai==1.7.4
 langchain-tavily==0.2.18
 langchain==1.4.9
+langfuse==5.2.0
 langgraph-checkpoint==4.3.1
 langgraph==1.2.20
 numpy==2.5.5
 openai==3.46.0
 pgvector==0.5.1
+pillow==13.0.0
 psycopg[binary]==3.3.9
 pydantic==2.14.3
 pytest==9.2.0

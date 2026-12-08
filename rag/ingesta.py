@@ -14,6 +14,7 @@ solapamiento (misma fórmula que `trocear` del proyecto9). Cada fragmento empiez
 
 Uso:  python -m rag.ingesta            (todos los documentos; idempotente)
       python -m rag.ingesta doc.md ...
+      python -m rag.ingesta --si-vacia  (solo si la tabla está vacía: arranque con docker compose)
 """
 
 import math
@@ -126,7 +127,20 @@ def ingestar_documento(conn, ruta: Path) -> int:
     return len(fragmentos)
 
 
+def hay_fragmentos() -> bool:
+    with conectar() as conn, conn.cursor() as cur:
+        cur.execute("SELECT EXISTS (SELECT 1 FROM fragmentos)")
+        return cur.fetchone()[0]
+
+
 def main(argv: list[str]) -> None:
+    # --si-vacia: solo ingesta si la tabla está vacía (lo usa docker compose en cada arranque
+    # para no volver a pagar los embeddings si la base de conocimiento ya está cargada).
+    si_vacia = "--si-vacia" in argv
+    argv = [a for a in argv if a != "--si-vacia"]
+    if si_vacia and hay_fragmentos():
+        print("La base de conocimiento ya tiene fragmentos: no se ingesta (--si-vacia).")
+        return
     rutas = [Path(a) for a in argv] or sorted(conocimiento_dir().glob("*.md"))
     if not rutas:
         raise SystemExit(f"No hay documentos en {conocimiento_dir()}")

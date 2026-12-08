@@ -9,7 +9,7 @@ de entrega (diagrama, tabla de las 15 preguntas, traza y reranking) está en
 
 | Pieza | Archivo | Qué hace |
 | --- | --- | --- |
-| Base de datos | [docker-compose.yml](../docker-compose.yml), [rag/schema.sql](../rag/schema.sql) | PostgreSQL 16 + pgvector en el puerto 5435. Tabla `fragmentos` (contenido, `vector(1536)`, metadata JSONB), índice HNSW coseno, función `buscar_fragmentos_similares` (`SECURITY INVOKER`) y rol `rag_app` sin privilegios |
+| Base de datos | [docker-compose.yml](../docker-compose.yml) (servicio `db`; ver [docker.md](docker.md)), [rag/schema.sql](../rag/schema.sql) | PostgreSQL 16 + pgvector en el puerto 5435. Tabla `fragmentos` (contenido, `vector(1536)`, metadata JSONB), índice HNSW coseno, función `buscar_fragmentos_similares` (`SECURITY INVOKER`) y rol `rag_app` sin privilegios |
 | Documentos | [data/conocimiento/](../data/conocimiento/) | 9 documentos `.md` con cabecera `tipo`/`titulo` (detalle abajo) |
 | Ingesta | [rag/ingesta.py](../rag/ingesta.py) | Trocea por secciones `##` (las largas, por palabras con solapamiento), embeddings `text-embedding-3-small`, `DELETE` + `INSERT` por documento (idempotente) |
 | Embeddings | [llm/embeddings.py](../llm/embeddings.py) | Único punto que pide embeddings a OpenAI |
@@ -80,8 +80,8 @@ Decisiones:
 ## Comandos
 
 ```bash
-docker compose up -d                       # BD en el puerto 5435 (aplica rag/schema.sql con el volumen vacío)
-python -m rag.ingesta                      # 9 documentos → 51 fragmentos (idempotente)
+docker compose up -d db                    # solo la BD: contenedor rag_pgvector_p12, puerto 5435 (aplica rag/schema.sql con el volumen vacío)
+python -m rag.ingesta                      # 9 documentos → 51 fragmentos (idempotente; con `docker compose up -d` lo hace el servicio ingesta)
 python -m rag.basico "¿Qué objetos están prohibidos en el WiZink Center?"
 python -m grafos.v5_crag "¿Cómo llego en metro al WiZink Center?"              # traza + respuesta
 python -m grafos.v5_crag --reranking "¿Qué pasa si pierdo la pulsera en el Indie Fest Valencia?"

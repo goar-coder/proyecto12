@@ -1,5 +1,6 @@
-"""Endpoints HTTP. Solo traducen HTTP ↔ funciones de llm/."""
+"""Endpoints HTTP. Solo traducen HTTP ↔ funciones de llm/ y grafos/ (agente v6)."""
 
+import base64
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,12 +9,16 @@ from fastapi.responses import FileResponse
 from api.schemas import (
     Confirmacion,
     MensajeChat,
+    MensajeMultimodal,
     PreguntaPolitica,
     RespuestaChat,
+    RespuestaMultimodal,
     RespuestaPendiente,
     RespuestaTexto,
 )
+import observabilidad
 from config.settings import openai_api_key
+from grafos import v6_multimodal
 from llm import agent
 from llm.chain import responder_politica
 
@@ -21,6 +26,10 @@ router = APIRouter()
 
 PAGINA_PRUEBA = Path(__file__).resolve().parent.parent / "static" / "index.html"
 PAGINA_CHAT_LIBRE = PAGINA_PRUEBA.with_name("chat_libre.html")
+PAGINA_MULTIMODAL = PAGINA_PRUEBA.with_name("multimodal.html")
+PAGINA_MULTIMODAL_LIBRE = PAGINA_PRUEBA.with_name("multimodal_libre.html")
+CARPETA_MUESTRAS = PAGINA_PRUEBA.parent.parent / "muestras"
+EXTENSIONES_MUESTRAS = {".png", ".jpg", ".jpeg", ".webp", ".mp3", ".wav", ".webm"}
 
 
 def requiere_api_key() -> None:
@@ -77,3 +86,51 @@ def chat_confirmar(body: Confirmacion):
         return _respuesta(agent.confirmar(body.thread_id, body.aprobar))
     except agent.ConfirmacionNoPendiente:
         raise HTTPException(409, "No hay ninguna acción pendiente de confirmar en esta conversación.")
+
+
+# --- Proyecto12: agente multimodal (grafo v6) ------------------------------------------
+
+@router.get("/multimodal-chat", include_in_schema=False)
+def pagina_multimodal() -> FileResponse:
+    """Página del agente multimodal: imagen, nota de voz, respuesta en audio e informes."""
+    return FileResponse(PAGINA_MULTIMODAL)
+
+
+@router.get("/multimodal-libre", include_in_schema=False)
+def pagina_multimodal_libre() -> FileResponse:
+    """Chat multimodal abierto (sin botones de ejemplo) con el guion de la demo al lado."""
+    return FileResponse(PAGINA_MULTIMODAL_LIBRE)
+
+
+@router.get("/muestras/{nombre}", include_in_schema=False)
+def muestra(nombre: str) -> FileResponse:
+    """Imágenes y notas de voz de ejemplo (muestras/) para la página de prueba."""
+    ruta = (CARPETA_MUESTRAS / nombre).resolve()
+    if ruta.parent != CARPETA_MUESTRAS.resolve() or ruta.suffix.lower() not in EXTENSIONES_MUESTRAS or not ruta.is_file():
+        raise HTTPException(404, "Muestra no encontrada.")
+    return FileResponse(ruta)
+
+
+@router.post("/multimodal", response_model=RespuestaMultimodal, dependencies=[Depends(requiere_api_key)])
+def multimodal(body: MensajeMultimodal) -> RespuestaMultimodal:
+    """Un turno del agente v6 (texto, imagen y/o nota de voz) con memoria por thread_id."""
+    imagen = {"imagen_b64": body.imagen_b64, "imagen_mime": body.imagen_mime} if body.imagen_b64 else None
+    audio = {"audio_b64": body.audio_b64, "audio_formato": body.audio_formato.lower()} if body.audio_b64 else None
+    r = v6_multimodal.enviar(v6_multimodal.obtener_grafo(), body.thread_id, body.texto, imagen, audio)
+    observabilidad.flush()
+    ruta_audio = r.pop("audio_respuesta")
+    if ruta_audio:
+        r["audio_b64"] = base64.b64encode(Path(ruta_audio).read_bytes()).decode()
+        r["audio_formato"] = Path(ruta_audio).suffix.lstrip(".")
+    r.pop("pasos", None)
+    return RespuestaMultimodal(**r)
+
+
+@router.get("/multimodal/coste/{thread_id}")
+def coste_conversacion(thread_id: str) -> dict:
+    """Coste de la conversación medido en Langfuse (sesión = thread_id)."""
+    try:
+        informe = observabilidad.coste_sesion(thread_id, espera_max=20)
+    except RuntimeError as e:
+        raise HTTPException(503, str(e))
+    return {**informe, "tabla": observabilidad.tabla_coste_markdown(informe)}

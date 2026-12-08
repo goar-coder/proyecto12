@@ -12,6 +12,20 @@ Asistente de atención al cliente para EventHub, una plataforma de venta de entr
 
 ## Puesta en marcha (menos de 5 minutos)
 
+### Opción A — Docker (todo con un comando)
+
+Requisitos: Docker con Compose v2 y las claves en `.env`.
+
+```bash
+cp .env.example .env               # OPENAI_API_KEY, TAVILY_API_KEY y LANGFUSE_*
+mkdir -p salidas/audio             # carpeta de los audios de respuesta (que no la cree Docker como root)
+docker compose up -d --build       # db (pgvector) → ingesta (solo si está vacía) → app (FastAPI)
+```
+
+Levanta la base de datos (`rag_pgvector_p12`, puerto 5435), carga la base de conocimiento la primera vez y arranca la API en <http://127.0.0.1:9000> (`eventhub_app_p12`). Servicios, configuración y comandos en [docs/docker.md](docs/docker.md).
+
+### Opción B — En local (para desarrollar)
+
 Requisitos: Python 3.11 o superior y una clave de la API de OpenAI.
 
 ```bash
@@ -122,7 +136,7 @@ Los mismos requisitos también se comprueban sin OpenAI en [tests/test_grafos.py
 Base de conocimiento de 9 documentos (políticas, preguntas frecuentes, 3 recintos y 2 festivales) en PostgreSQL + pgvector, un RAG básico de referencia y un grafo **CRAG** escrito a mano en LangGraph ([grafos/v5_crag.py](grafos/v5_crag.py)). El grafo evalúa los fragmentos con salida estructurada y, si no sirven, reescribe la consulta y busca en la web con Tavily. Cita cada dato distinguiendo documento interno y URL, y tiene un límite de reintentos.
 
 ```bash
-docker compose up -d                       # PostgreSQL + pgvector en el puerto 5435
+docker compose up -d db                    # solo PostgreSQL + pgvector (contenedor rag_pgvector_p12) en el puerto 5435
 python -m rag.ingesta                      # ingesta data/conocimiento/ (necesita OPENAI_API_KEY)
 python -m rag.basico "¿Qué objetos están prohibidos en el WiZink Center?"
 python -m grafos.v5_crag "¿Cómo llego en metro al WiZink Center?"   # necesita TAVILY_API_KEY
@@ -130,6 +144,27 @@ python scripts/comparativa_crag.py         # 15 preguntas: básico vs CRAG → d
 ```
 
 Los tres entregables (diagrama, tabla de las 15 preguntas y traza) están en [entrega/](entrega/README.md). Explicación completa en [docs/crag.md](docs/crag.md) y prueba de entrega (diagrama, tabla, traza y reranking) en [docs/entrega_crag.md](docs/entrega_crag.md).
+
+## Agente multimodal con investigación (proyecto12)
+
+Un único grafo de LangGraph con memoria ([grafos/v6_multimodal.py](grafos/v6_multimodal.py)) que:
+- **lee imágenes** (foto de una entrada o de un cartel) con un modelo con visión y las convierte en una estructura validada (`DatosImagen`: evento, fecha, hora, recinto, número de pedido…);
+- **entiende notas de voz** (STT) y, si el cliente habla por voz, **responde también en audio** (TTS);
+- **investiga por su cuenta** con el subgrafo `investigar`: de 3 a 5 subpreguntas, búsquedas web en paralelo, informe con fuentes reales y límites de búsquedas y de tiempo;
+- decide la ruta (**chat**, **herramientas** o **investigar**) en el nodo `enrutar` y la **justifica** en cada turno;
+- recuerda las imágenes entre turnos (una entrada del turno 1 sirve en el turno 3) y mide el **coste por conversación con Langfuse**.
+
+![Diagrama v6](grafos/diagramas/v6.png)
+
+```bash
+python scripts/generar_muestras.py         # muestras/: foto de entrada, cartel y nota de voz
+uvicorn main:app --reload --port 9000      # → /multimodal-chat (con ejemplos) o /multimodal-libre (chat abierto + guion)
+python -m grafos.v6_multimodal             # terminal: /imagen <ruta> [texto], /audio <ruta>
+python scripts/demo_multimodal.py          # prueba de entrega → docs/entrega_multimodal.md
+python scripts/coste_conversacion.py <thread_id>   # coste de una conversación en Langfuse
+```
+
+Necesita `OPENAI_API_KEY`, `TAVILY_API_KEY`, las claves `LANGFUSE_*` y la base de conocimiento del proyecto11 (con Docker, `docker compose up -d --build` lo deja todo listo: ver [docs/docker.md](docs/docker.md)). Diseño y decisiones en [docs/multimodal.md](docs/multimodal.md). La prueba de entrega (foto de entrada y pregunta de seguimiento, nota de voz con respuesta en audio, informe de investigación con fuentes, diagrama y coste) está en [docs/entrega_multimodal.md](docs/entrega_multimodal.md), y los archivos en [entrega/proyecto12/](entrega/proyecto12/).
 
 ## Cómo funciona
 
@@ -153,15 +188,18 @@ Los tres entregables (diagrama, tabla de las 15 preguntas y traza) están en [en
 ```
 api/        endpoints FastAPI y esquemas Pydantic
 services/   lógica de negocio: eventos, pedidos, reservas y E/S de JSON
-tools/      herramientas @tool (finas, llaman a services/)
-llm/        único sitio que habla con OpenAI: modelo, cadena LCEL, agente, prompts y embeddings
+tools/      herramientas @tool (finas, llaman a services/ o a rag/)
+llm/        único sitio que habla con OpenAI: modelo, cadena LCEL, agente, prompts, embeddings, visión y audio
 rag/        base de conocimiento pgvector: esquema, ingesta, recuperación, RAG básico, Tavily y las 15 preguntas
 memory/     checkpointer, recorte del historial y su middleware
 config/     lectura de OPENAI_API_KEY, OPENAI_MODEL y EVENTHUB_DATA_DIR desde .env
 data/       events.json, orders.json, policies.md y conocimiento/ (9 documentos del CRAG)
-scripts/    demo_conversacion.py (sesión 4), demo_grafos.py, generar_diagramas.py (LangGraph) y comparativa_crag.py
-static/     index.html: página de prueba del chatbot (GET /)
-grafos/     versiones LangGraph v1–v4, v5 (CRAG) y diagramas Mermaid
+scripts/    demo_conversacion.py (sesión 4), demo_grafos.py, generar_diagramas.py (LangGraph), comparativa_crag.py,
+            generar_muestras.py, demo_multimodal.py y coste_conversacion.py (proyecto12)
+static/     index.html (GET /) y multimodal.html (GET /multimodal-chat): páginas de prueba
+muestras/   imágenes y nota de voz sintéticas de la demo multimodal
+observabilidad.py  trazas y coste con Langfuse (agente v6)
+grafos/     versiones LangGraph v1–v4, v5 (CRAG), v6 (multimodal + subgrafo investigar) y diagramas Mermaid
 tests/      pytest (servicios, recorte, flujo del agente con modelo falso, API, grafos)
 docs/       conversacion_prueba.md (salida de la demo)
 main.py     crea la app FastAPI

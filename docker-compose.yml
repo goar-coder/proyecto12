@@ -1,11 +1,35 @@
-# PostgreSQL + pgvector para la base de conocimiento del CRAG (proyecto11).
-# Puerto 5435 en el host (5433 y 5434 los usan los contenedores de los proyectos 9 y 10).
+# EventHub completo con un solo comando:  docker compose up -d --build
+#
+#   db       PostgreSQL 16 + pgvector (base de conocimiento). Puerto 5435 en el host.
+#   ingesta  servicio de un solo uso: carga data/conocimiento/ en pgvector SOLO si la tabla
+#            está vacía (python -m rag.ingesta --si-vacia) y termina.
+#   app      API FastAPI en http://127.0.0.1:9000 (páginas /, /chat-libre, /multimodal-chat,
+#            /multimodal-libre y /docs). Arranca cuando db está sana y la ingesta ha terminado.
+#
+# Las claves (OPENAI_API_KEY, TAVILY_API_KEY, LANGFUSE_*) se leen de .env. Dentro de Docker la
+# app habla con la base de datos por la red interna (host `db`, puerto 5432), no por el 5435.
+#
+# Puertos en el host: 5435 (5433 y 5434 los usan los proyectos 9 y 10; rag_pgvector_p11, del
+# proyecto11, usa también el 5435: no pueden estar levantados a la vez) y 9000 (la API; para el
+# servidor local con `uvicorn ... --port 9000` antes de levantar `app`).
 # rag/schema.sql se ejecuta SOLO cuando el volumen está vacío; para reaplicarlo:
 #   docker compose exec -T db psql -U postgres -d rag < rag/schema.sql
+
+# Configuración común de app e ingesta (misma imagen; solo `app` la construye).
+x-app: &app-base
+  image: eventhub-p12:latest
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    # Pisan los valores de .env: dentro de Docker la BD es el servicio `db`.
+    DATABASE_URL: postgresql://rag_app:rag_app_pass@db:5432/rag
+    EVENTHUB_AUDIO_DIR: /app/salidas/audio
+
 services:
   db:
     image: pgvector/pgvector:pg16
-    container_name: rag_pgvector_p11
+    container_name: rag_pgvector_p12
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_admin}
@@ -13,7 +37,7 @@ services:
     ports:
       - "5435:5432"
     volumes:
-      - pgdata_p11:/var/lib/postgresql/data
+      - pgdata_p12:/var/lib/postgresql/data
       - ./rag/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d rag"]
@@ -21,5 +45,31 @@ services:
       timeout: 5s
       retries: 10
 
+  ingesta:
+    <<: *app-base
+    container_name: eventhub_ingesta_p12
+    pull_policy: never   # la imagen la construye el servicio app
+    command: ["python", "-m", "rag.ingesta", "--si-vacia"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    <<: *app-base
+    build: .
+    container_name: eventhub_app_p12
+    ports:
+      - "9000:9000"
+    volumes:
+      # Audios de las respuestas por voz, visibles también desde el host en ./salidas/audio
+      - ./salidas:/app/salidas
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      ingesta:
+        condition: service_completed_successfully
+
 volumes:
-  pgdata_p11:
+  pgdata_p12:

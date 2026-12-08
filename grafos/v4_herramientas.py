@@ -25,7 +25,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 
-from grafos.comun import guardar_diagrama, prompt_sistema
+from grafos.comun import cerrar_tool_calls_pendientes, ejecutar_tool_calls, guardar_diagrama, prompt_sistema
 from grafos.v3_memoria import config_hilo
 from llm.models import crear_modelo
 from tools.eventhub_tools import buscar_eventos, consultar_pedido
@@ -65,35 +65,13 @@ def construir_grafo(modelo=None, checkpointer=None):
 
     def herramientas(estado: EstadoV4) -> dict:
         """Nodo de herramientas escrito a mano: ejecuta cada tool_call del último AIMessage."""
-        resultados = []
-        for llamada in _ultimo_ai(estado).tool_calls:
-            herramienta = HERRAMIENTAS_POR_NOMBRE.get(llamada["name"])
-            if herramienta is None:
-                contenido, estado_msg = json.dumps(
-                    {"error": f"La herramienta {llamada['name']!r} no existe."}, ensure_ascii=False
-                ), "error"
-            else:
-                try:
-                    contenido, estado_msg = herramienta.invoke(llamada["args"]), "success"
-                except Exception as e:  # argumentos inválidos, error de E/S...
-                    contenido, estado_msg = json.dumps({"error": str(e)}, ensure_ascii=False), "error"
-            # Cada ToolMessage debe llevar el id de su tool_call: así el modelo sabe a qué responde.
-            resultados.append(ToolMessage(
-                content=contenido, tool_call_id=llamada["id"], name=llamada["name"], status=estado_msg,
-            ))
+        resultados = ejecutar_tool_calls(_ultimo_ai(estado), HERRAMIENTAS_POR_NOMBRE)
         return {"messages": resultados, "pasos": estado.get("pasos", 0) + 1}
 
     def limite(estado: EstadoV4) -> dict:
         """Corta el bucle. Responde a las tool_calls pendientes (OpenAI rechaza un AIMessage
         con tool_calls sin sus ToolMessage) y termina con un mensaje amable."""
-        pendientes = [
-            ToolMessage(
-                content=json.dumps({"error": "No ejecutada: límite de pasos alcanzado."}, ensure_ascii=False),
-                tool_call_id=llamada["id"], name=llamada["name"], status="error",
-            )
-            for llamada in _ultimo_ai(estado).tool_calls
-        ]
-        return {"messages": [*pendientes, AIMessage(MENSAJE_LIMITE)]}
+        return {"messages": cerrar_tool_calls_pendientes(_ultimo_ai(estado), MENSAJE_LIMITE)}
 
     # --- Arista condicional --------------------------------------------------
 

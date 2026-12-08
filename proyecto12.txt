@@ -1,0 +1,39 @@
+Vas a ampliar el agente de EventHub para que entienda imágenes y audio, responda también por voz y sea capaz de investigar por su cuenta cuando la pregunta lo requiera. Todo en un único grafo de LangGraph con memoria.
+
+Objetivo. Combinar en un mismo agente procesamiento multimodal, herramientas y un subflujo de investigación autónoma, y decidir cuándo usar cada cosa.
+
+Parte 1. Entrada multimodal.
+
+Imágenes. El usuario puede enviar la foto de una entrada o de un cartel. El agente extrae los datos (evento, fecha, recinto, número de pedido si aparece) con un modelo con visión y los usa en la conversación. Ejemplo: envía la foto de una entrada y pregunta "¿a qué hora abren puertas?".
+Audio. El usuario puede enviar una nota de voz. Se transcribe (speech to text) y se procesa como un mensaje más.
+Un nodo inicial preparar_entrada detecta el tipo de contenido y lo normaliza antes de pasarlo al chatbot.
+Parte 2. Salida por voz. Si el usuario escribió por audio, la respuesta también se genera en audio (text to speech) además de en texto.
+
+Parte 3. Deep research. Añade un subgrafo investigar que se activa cuando la pregunta necesita varias búsquedas. Ejemplo: "Quiero ir al festival X. Hazme un plan con cómo llegar desde Valencia, dónde dormir cerca y qué llevar según el tiempo previsto". El subgrafo:
+
+Divide la pregunta en 3 a 5 subpreguntas.
+Busca cada una en la web (puede ser en paralelo).
+Reúne los resultados y redacta un informe breve con las fuentes enlazadas.
+Tiene un límite de búsquedas y de tiempo.
+Parte 4. Memoria y herramientas. El grafo conserva la memoria por thread_id (sesión 5) y las herramientas buscar_eventos y consultar_pedido. Una imagen enviada en el turno 1 tiene que poder referenciarse en el turno 3.
+
+Prueba que tienes que entregar. Una demo grabada o una secuencia de capturas con:
+
+Una foto de entrada procesada y una pregunta de seguimiento sobre ella.
+Una nota de voz con respuesta en audio.
+Una petición de deep research con el informe final y sus fuentes.
+El diagrama del grafo con el subgrafo investigar visible.
+
+
+requisitos
+El enrutado entre chat normal, herramientas e investigación lo decide el grafo y está justificado
+
+La extracción de datos de imágenes devuelve una estructura validada
+
+El informe de investigación cita fuentes reales y respeta los límites de búsquedas
+
+La memoria mantiene el contexto multimodal entre turnos
+
+El coste por conversación está medido (con Langfuse, como en la sesión 6)
+
+
